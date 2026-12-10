@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library Brat Open Reader</title>
+<meta name="claude:search" content="Library Brat Open Reader is a free reader for EPUB books. Open a book file, read it chapter by chapter, have it read aloud, translate a chapter with the browser's own translator, and highlight a word to see real pictures of it. A calm single-screen page with a title bar, a reading column and a listen bar. Also called an ebook reader, read-aloud reader or text-to-speech book reader.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
+<style>
+:root{ /* Layout: one screen in three bands — title bar, scrolling page, listen bar. Sheets rise from the bottom. */
+  --paper:#F5F6F2; --surface:#FFFFFF; --ink:#1C2430; --muted:#5B6673; --line:#D8DCD5; --accent:#0E6B66; --on-accent:#FFFFFF; --mark:#FCE9A9;
+  --book:"Literata",Georgia,"Times New Roman",serif; --ui:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --read:var(--book); --size:18px; color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#12161B;--surface:#1B2128;--ink:#E3E6EA;--muted:#9AA4B0;--line:#2D353E;--accent:#62C6BD;--on-accent:#08201F;--mark:#5A4A1B;color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#12161B;--surface:#1B2128;--ink:#E3E6EA;--muted:#9AA4B0;--line:#2D353E;--accent:#62C6BD;--on-accent:#08201F;--mark:#5A4A1B;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font-family:var(--ui);font-size:1rem;line-height:1.4}
+button,select,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;background:var(--surface)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:1px solid var(--line)}
+.book{flex:1 1 10em;min-width:0}
+@media (max-width:480px){.book{flex-basis:100%}.top .btn{padding:0 10px;font-size:.95rem}}
+.book-title{font-family:var(--book);font-weight:600;font-size:1.05rem;line-height:1.25;overflow-wrap:anywhere}
+.book-sub{color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+.tag{display:inline-block;margin-right:6px;padding:1px 8px;border:1px solid var(--line);border-radius:99px;font-size:.75rem;color:var(--muted)}
+</style>
+<header class="bar top">
+  <div class="book">
+    <div class="book-title" id="bookTitle">Library Brat Open Reader</div>
+    <div class="book-sub" id="bookSub"><span class="tag">Welcome guide</span>Start here</div>
+  </div>
+  <button class="btn" id="btnContents" type="button">Contents</button>
+  <button class="btn" id="btnText" type="button" aria-label="Text and voice settings">Aa</button>
+  <button class="btn" id="btnTranslate" type="button">Translate</button>
+  <button class="btn primary" id="btnOpen" type="button">Open book</button>
+  <input type="file" id="file" accept=".epub,application/epub+zip" hidden>
+</header>
+
+<style>
+.notice{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--mark);color:#1C2430;font-size:.95rem}
+:root[data-theme="dark"] .notice{color:#F3EBD2}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .notice{color:#F3EBD2}}
+.notice button{min-height:36px;background:transparent;border-color:currentColor}
+</style>
+<div class="notice" id="notice" role="status" hidden>
+  <span id="noticeText"></span>
+  <button class="btn" id="noticeClose" type="button">OK</button>
+</div>
+
+<style>
+#page{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#page.drop{outline:3px dashed var(--accent);outline-offset:-10px}
+.reader{max-width:34em;margin:0 auto;padding:28px 20px 56px;font-family:var(--read);font-size:var(--size);line-height:1.65}
+.reader h2{font-size:1.55em;line-height:1.2;font-weight:600;margin:0 0 1em;text-wrap:balance}
+.reader h3{font-size:1.12em;line-height:1.3;font-weight:600;margin:1.6em -6px .6em;padding:2px 6px;border-radius:6px;text-wrap:balance}
+.reader p{margin:0 -6px 1em;padding:2px 6px;border-radius:6px;text-wrap:pretty;overflow-wrap:break-word}
+.reader section+section{margin-top:2.6em}
+.reader .tr{margin:-.5em -6px 1.3em;padding:2px 6px 2px 12px;border-left:3px solid var(--accent);border-radius:0 6px 6px 0}
+.reader .speaking{background:var(--mark)}
+.reader ::selection{background:var(--accent);color:var(--on-accent)}
+.ch-nav{display:flex;justify-content:space-between;gap:8px;margin-top:2.5em;font-family:var(--ui);font-size:1rem}
+</style>
+<main id="page">
+  <article class="reader" id="reader">
+    <section data-title="Start here">
+      <h2>Start here</h2>
+      <p>Welcome to Library Brat Open Reader. This short guide is built in, so there is something to read the moment you arrive. Your own books open with the Open book button at the top.</p>
+      <p>Any EPUB file that is not locked will work. Project Gutenberg and Standard Ebooks both offer thousands of classic books as free EPUB files.</p>
+      <p>Nothing you open leaves your device. The book is read right here on this page.</p>
+    </section>
+    <section data-title="Listen">
+      <h2>Listen</h2>
+      <p>Press Listen at the bottom and the page is read aloud, one paragraph at a time. The paragraph being read is marked, so your eyes can follow along.</p>
+      <p>The Aa button at the top changes the size of the text, the voice and the speed.</p>
+      <p>To start somewhere else, highlight a few words and choose Read from here.</p>
+    </section>
+    <section data-title="Show me">
+      <h2>Show me</h2>
+      <p>Highlight a word or a short phrase and choose Show me. You will see real photographs and drawings of it, each with the name of the person who made it. Only the words you highlight are sent to the picture library.</p>
+      <p>Try it on this paragraph. The caravan stopped beneath a baobab tree. Someone lit the samovar, and the navigator unwrapped a brass sextant to take a reading before dusk. Far overhead a bearded vulture turned slow circles above the ravine.</p>
+      <p>Show me works best for real things: a place, an animal, a tool, a building. It cannot draw a scene an author invented.</p>
+    </section>
+    <section data-title="Translate">
+      <h2>Translate</h2>
+      <p>The Translate button at the top changes a chapter into another language, using the translator that is already part of your browser. Nothing is sent anywhere else, and it costs nothing.</p>
+      <p>On a computer with Chrome or Edge, the translation appears right on this page. You can read it alone, or with each paragraph of the original above it.</p>
+      <p>On a phone, or in another browser, open the browser's own menu and choose Translate. Listen then reads the translated words.</p>
+    </section>
+    <section data-title="Coming next">
+      <h2>Coming next</h2>
+      <p>The pictures that are already inside a book will appear on the page.</p>
+      <p>One-tap translation on phones, using a free translator that lives inside this page.</p>
+    </section>
+  </article>
+</main>
+
+<style>
+.bottom{border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:8px;width:100%}
+#btnPlay{min-width:8em}
+#btnPlay svg{width:16px;height:16px;fill:currentColor;flex:none}
+.where{flex:1;text-align:center;color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.step{width:44px;padding:0;font-size:1.3rem;line-height:1}
+#btnShow{flex:1;min-width:0}
+#btnShow span{overflow:hidden;text-overflow:ellipsis}
+</style>
+<footer class="bar bottom">
+  <div class="row" id="listenRow">
+    <button class="btn primary" id="btnPlay" type="button">
+      <svg id="icoPlay" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z"/></svg>
+      <svg id="icoPause" viewBox="0 0 16 16" aria-hidden="true" hidden><path d="M3 1.5h3.5v13H3zM9.5 1.5H13v13H9.5z"/></svg>
+      <span id="playLabel">Listen</span>
+    </button>
+    <button class="btn step" id="btnPrev" type="button" aria-label="Previous chapter">&#8249;</button>
+    <span class="where" id="where">1 of 4</span>
+    <button class="btn step" id="btnNext" type="button" aria-label="Next chapter">&#8250;</button>
+  </div>
+  <div class="row" id="selRow" hidden>
+    <button class="btn primary" id="btnShow" type="button"><span id="showLabel">Show me</span></button>
+    <button class="btn" id="btnFromHere" type="button">Read from here</button>
+  </div>
+</footer>
+
+<style>
+dialog{border:0;padding:0;background:var(--surface);color:var(--ink);width:min(100%,36rem);max-width:100%;max-height:86%;margin:auto auto 0;border-radius:16px 16px 0 0;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.sheet-head h2{margin:0;font-family:var(--book);font-size:1.15rem;font-weight:600;overflow-wrap:anywhere}
+.sheet-body{padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.toc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.toc button{width:100%;justify-content:flex-start;white-space:normal;text-align:left;padding:10px 14px}
+.toc button[aria-current="true"]{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent);font-weight:700}
+.field{display:flex;flex-direction:column;gap:8px}
+.field>label,.field>.lbl{font-weight:700;font-size:.95rem}
+.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg .btn[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -4px 0 var(--accent);font-weight:700}
+select{min-height:44px;width:100%;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+input[type=range]{flex:1;min-width:8em;accent-color:var(--accent)}
+.hint{margin:0;color:var(--muted);font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.grid figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.grid img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--line)}
+.grid figcaption{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+a{color:var(--accent)}
+a.btn{text-decoration:none;color:var(--ink)}
+.stack{display:flex;flex-direction:column;gap:18px}
+.stack p,.stack ol{margin:0}
+.stack ol{padding-left:1.3em;display:flex;flex-direction:column;gap:6px}
+</style>
+
+<dialog id="dlgTr" aria-labelledby="hTr">
+  <div class="sheet-head"><h2 id="hTr">Translate</h2><button class="btn" type="button" data-close>Close</button></div>
+  <div class="sheet-body">
+    <div class="stack" id="trBuiltIn" hidden>
+      <div class="field"><label for="trFrom">The book is written in</label><select id="trFrom"></select></div>
+      <div class="field"><label for="trTo">Translate into</label><select id="trTo"></select></div>
+      <div class="field">
+        <span class="lbl">Show</span>
+        <div class="inline seg">
+          <button class="btn" id="trOnly" type="button" aria-pressed="true">Translation only</button>
+          <button class="btn" id="trBoth" type="button" aria-pressed="false">Both languages</button>
+        </div>
+      </div>
+      <div class="inline">
+        <button class="btn primary" id="trGo" type="button">Translate this chapter</button>
+        <button class="btn" id="trOff" type="button" hidden>Show the original</button>
+      </div>
+      <p class="hint" id="trStatus" role="status"></p>
+      <p class="hint">The translator is part of your browser and works on your own computer. The first time you use a language, the browser downloads a language pack.</p>
+    </div>
+    <div class="stack" id="trManual" hidden>
+      <p>This browser does not hand pages a translator of their own, so use the browser's own Translate here. It is free.</p>
+      <ol>
+        <li>Open your browser's menu.</li>
+        <li>Choose Translate and pick your language.</li>
+      </ol>
+      <p class="hint">Listen then reads the translated words. If the voice sounds wrong for the language, choose another one under Aa.</p>
+      <p class="hint" id="trEmbedded" hidden>If you are seeing this page inside another app, open it in a browser tab of its own first. The Translate choice lives in the browser's menu.</p>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgContents" aria-labelledby="hContents">
+  <div class="sheet-head"><h2 id="hContents">Contents</h2><button class="btn" type="button" data-close>Close</button></div>
+  <div class="sheet-body"><ol class="toc" id="toc"></ol></div>
+</dialog>
+
+<dialog id="dlgText" aria-labelledby="hText">
+  <div class="sheet-head"><h2 id="hText">Text and voice</h2><button class="btn" type="button" data-close>Close</button></div>
+  <div class="sheet-body">
+    <div class="field">
+      <span class="lbl">Text size</span>
+      <div class="inline">
+        <button class="btn step" id="sizeDown" type="button" aria-label="Smaller text">A&minus;</button>
+        <span id="sizeVal" class="where" style="flex:0 0 4em">18</span>
+        <button class="btn step" id="sizeUp" type="button" aria-label="Larger text">A+</button>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl">Typeface</span>
+      <div class="inline seg">
+        <button class="btn" id="fontBook" type="button" aria-pressed="true">Book</button>
+        <button class="btn" id="fontClear" type="button" aria-pressed="false">Extra clear</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="voice">Voice</label>
+      <select id="voice"><option value="">Automatic (matches the book's language)</option></select>
+      <p class="hint" id="voiceHint">Voices come from your own phone or computer, so the list is different on each device.</p>
+    </div>
+    <div class="field">
+      <label for="rate">Speed <span id="rateVal">1.0&times;</span></label>
+      <div class="inline"><input type="range" id="rate" min="0.7" max="1.5" step="0.1" value="1"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgShow" aria-labelledby="hShow">
+  <div class="sheet-head"><h2 id="hShow">Pictures</h2><button class="btn" type="button" data-close>Close</button></div>
+  <div class="sheet-body">
+    <p class="hint" id="showStatus" role="status"></p>
+    <div class="grid" id="grid"></div>
+    <div class="field">
+      <span class="lbl">Open in a new tab</span>
+      <div class="links">
+        <a class="btn" id="linkOpenverse" target="_blank" rel="noopener noreferrer" href="https://openverse.org/">Openverse</a>
+        <a class="btn" id="linkCommons" target="_blank" rel="noopener noreferrer" href="https://commons.wikimedia.org/">Wikimedia Commons</a>
+      </div>
+      <p class="hint">Pictures come from Openverse, a free library of openly licensed images. Each one shows who made it.</p>
+    </div>
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var page = $('page'), reader = $('reader');
+  var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- small helpers ---------- */
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage may be unavailable */ } }
+  };
+  function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
+  function tidy(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  function same(a, b) { return tidy(a).toLowerCase() === tidy(b).toLowerCase(); }
+  function notice(msg) { $('noticeText').textContent = msg; $('notice').hidden = !msg; }
+  $('noticeClose').addEventListener('click', function () { notice(''); });
+
+  var settings = Object.assign({ size: 18, font: 'book', rate: 1, voice: '' }, store.get('openreader.settings', {}));
+  function saveSettings() { store.set('openreader.settings', settings); }
+
+  /* ---------- the book ---------- */
+  var book = null;         // {id,title,author,lang,sample,chapters:[{title,blocks:[{h,text}]}]}
+  var view = { ch: 0 };
+
+  function guideFromPage() {
+    var chapters = [];
+    reader.querySelectorAll('section').forEach(function (s) {
+      var blocks = [];
+      s.querySelectorAll('p,h3').forEach(function (el) { blocks.push({ h: el.tagName === 'H3', text: tidy(el.textContent) }); });
+      chapters.push({ title: s.getAttribute('data-title') || 'Part', blocks: blocks });
+    });
+    return { id: 'guide', title: 'Library Brat Open Reader', author: '', lang: 'en', sample: true, chapters: chapters };
+  }
+
+  function openBook(b) {
+    stopSpeech();
+    tr = null; trToken++;
+    book = b;
+    $('bookTitle').textContent = b.title;
+    var pos = (store.get('openreader.pos', {}) || {})[b.id] || {};
+    var ch = clamp(pos.ch | 0, 0, b.chapters.length - 1);
+    renderChapter(ch, pos.b | 0);
+    refreshVoices();
+  }
+
+  function renderChapter(i, toBlock) {
+    view.ch = i;
+    var c = book.chapters[i];
+    reader.textContent = '';
+    if (book.lang) reader.lang = book.lang; else reader.removeAttribute('lang');
+    var done = tr && c.tr && c.tr[tr.to] || null;
+    var h = document.createElement('h2'); h.id = 'chTitle'; h.textContent = c.title; reader.appendChild(h);
+    if (tr && tr.mode === 'only' && c.trTitle && c.trTitle[tr.to]) { h.textContent = c.trTitle[tr.to]; h.lang = tr.to; }
+    c.blocks.forEach(function (b, n) {
+      var el = document.createElement(b.h ? 'h3' : 'p');
+      el.textContent = b.text; el.dataset.i = n; reader.appendChild(el);
+      if (done && done[n]) paint(el, n, done[n]);
+    });
+    var nav = document.createElement('div'); nav.className = 'ch-nav';
+    var prev = document.createElement('button'); prev.className = 'btn'; prev.type = 'button'; prev.textContent = 'Previous chapter';
+    prev.disabled = i === 0; prev.addEventListener('click', function () { goChapter(i - 1); });
+    var next = document.createElement('button'); next.className = 'btn primary'; next.type = 'button'; next.textContent = 'Next chapter';
+    next.disabled = i >= book.chapters.length - 1; next.addEventListener('click', function () { goChapter(i + 1); });
+    nav.appendChild(prev); nav.appendChild(next); reader.appendChild(nav);
+
+    var sub = $('bookSub'); sub.textContent = '';
+    if (book.sample) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'Welcome guide'; sub.appendChild(t); }
+    sub.appendChild(document.createTextNode((book.author && !book.sample ? book.author + ' · ' : '') + c.title));
+    $('where').textContent = (i + 1) + ' of ' + book.chapters.length;
+    $('btnPrev').disabled = i === 0;
+    $('btnNext').disabled = i >= book.chapters.length - 1;
+
+    page.scrollTop = 0;
+    if (toBlock > 0) {
+      var el = blockEl(toBlock);
+      if (el) { el.scrollIntoView({ block: 'start' }); page.scrollTop = Math.max(0, page.scrollTop - 12); }
+    }
+    savePos();
+    if (tr) translateChapter(i);
+  }
+
+  /* ---------- translation, with the browser's own translator ---------- */
+  var tr = null;            // {from,to,mode} while a translation is showing
+  var trToken = 0, translators = {};
+  var hasTranslator = 'Translator' in self;
+  var LANGS = ['ar', 'bg', 'bn', 'cs', 'da', 'de', 'el', 'en', 'es', 'fi', 'fr', 'he', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'kn', 'ko', 'lt', 'mr', 'nl', 'no', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'ta', 'te', 'th', 'tr', 'uk', 'vi', 'zh', 'zh-Hant'];
+  var langName = (function () {
+    try { var d = new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' }); return function (c) { try { return d.of(c) || c; } catch (e) { return c; } }; }
+    catch (e) { return function (c) { return c; }; }
+  })();
+  function shortLang(l) { l = String(l || '').toLowerCase(); return /^zh-(hant|tw|hk)/.test(l) ? 'zh-Hant' : l.split('-')[0]; }
+
+  function paint(el, n, text) {
+    if (!tr) return;
+    if (tr.mode === 'only') { el.textContent = text; el.lang = tr.to; return; }
+    var t = reader.querySelector('[data-t="' + n + '"]');
+    if (!t) { t = document.createElement('p'); t.className = 'tr'; t.dataset.t = n; t.lang = tr.to; el.after(t); }
+    t.textContent = text;
+  }
+  async function getTranslator(from, to, onProgress) {
+    var key = from + '>' + to;
+    if (translators[key]) return translators[key];
+    var opts = { sourceLanguage: from, targetLanguage: to };
+    if (await self.Translator.availability(opts) === 'unavailable') throw new Error('pair');
+    opts.monitor = function (m) { m.addEventListener('downloadprogress', function (e) { onProgress(e.loaded); }); };
+    return (translators[key] = await self.Translator.create(opts));
+  }
+  async function translateChapter(i) {
+    if (!tr || !book) return;
+    var my = ++trToken, c = book.chapters[i], from = tr.from, to = tr.to;
+    c.tr = c.tr || {}; c.trTitle = c.trTitle || {};
+    var out = c.tr[to] = c.tr[to] || [];
+    var total = c.blocks.length, left = c.blocks.filter(function (b, n) { return !out[n]; }).length;
+    if (!left && c.trTitle[to]) return;
+    var t;
+    try {
+      notice('Getting the translator ready…');
+      t = await getTranslator(from, to, function (p) { if (my === trToken) notice('Downloading the language pack… ' + Math.round(p * 100) + '%'); });
+    } catch (e) {
+      if (my !== trToken) return;
+      tr = null; renderChapter(view.ch, firstVisible());
+      notice(e && e.message === 'pair'
+        ? 'This browser cannot translate from ' + langName(from) + ' into ' + langName(to) + '. Try another language, or choose Translate in the browser’s own menu.'
+        : 'The translator built into this browser is not available here. Open the browser’s own menu and choose Translate.');
+      return;
+    }
+    try {
+      if (my !== trToken) return;
+      if (!c.trTitle[to]) {
+        c.trTitle[to] = await t.translate(c.title);
+        if (my !== trToken) return;
+        var h = $('chTitle'); if (h && view.ch === i && tr && tr.mode === 'only') { h.textContent = c.trTitle[to]; h.lang = to; }
+      }
+      for (var n = 0; n < total; n++) {
+        if (out[n]) continue;
+        notice('Translating… ' + (n + 1) + ' of ' + total);
+        var text = await t.translate(c.blocks[n].text);
+        out[n] = text;
+        if (my !== trToken) return;
+        var el = view.ch === i ? blockEl(n) : null;
+        if (el) paint(el, n, text);
+      }
+      notice('');
+    } catch (e) {
+      if (my === trToken) notice('The translation stopped before it finished. Open Translate and try again.');
+    }
+  }
+  function pageLang() {
+    var de = document.documentElement;
+    if (/(^|\s)translated-(ltr|rtl)(\s|$)/.test(de.className) && de.lang) return de.lang;   // the browser translated the page itself
+    return book && book.lang || '';
+  }
+  function spoken(ch, n) {
+    var c = book.chapters[ch];
+    if (tr) { var out = c.tr && c.tr[tr.to]; return out && out[n] ? { text: out[n], lang: tr.to } : { text: c.blocks[n].text, lang: tr.from }; }
+    var el = ch === view.ch ? blockEl(n) : null;
+    return { text: el ? tidy(el.textContent) || c.blocks[n].text : c.blocks[n].text, lang: pageLang() };
+  }
+
+  function fillLangs() {
+    [$('trFrom'), $('trTo')].forEach(function (sel) {
+      if (sel.options.length) return;
+      LANGS.map(function (c) { return [c, langName(c)]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); })
+        .forEach(function (p) { var o = document.createElement('option'); o.value = p[0]; o.textContent = p[1]; sel.appendChild(o); });
+    });
+    var from = tr ? tr.from : shortLang(book && book.lang);
+    $('trFrom').value = LANGS.indexOf(from) >= 0 ? from : 'en';
+    var mine = shortLang(navigator.language), to = tr ? tr.to : (settings.trTo || (mine !== $('trFrom').value ? mine : 'es'));
+    $('trTo').value = LANGS.indexOf(to) >= 0 ? to : 'es';
+  }
+  function showTrMode() {
+    $('trOnly').setAttribute('aria-pressed', String(settings.trMode !== 'both'));
+    $('trBoth').setAttribute('aria-pressed', String(settings.trMode === 'both'));
+  }
+  function setTrMode(mode) {
+    settings.trMode = mode; saveSettings(); showTrMode();
+    if (tr) { tr.mode = mode; renderChapter(view.ch, firstVisible()); }
+  }
+  $('btnTranslate').addEventListener('click', function () {
+    $('trBuiltIn').hidden = !hasTranslator; $('trManual').hidden = hasTranslator;
+    var framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    $('trEmbedded').hidden = !framed;
+    if (hasTranslator) { fillLangs(); showTrMode(); $('trOff').hidden = !tr; $('trStatus').textContent = ''; }
+    openSheet($('dlgTr'));
+  });
+  $('trOnly').addEventListener('click', function () { setTrMode('only'); });
+  $('trBoth').addEventListener('click', function () { setTrMode('both'); });
+  $('trGo').addEventListener('click', function () {
+    var from = $('trFrom').value, to = $('trTo').value;
+    if (from === to) { $('trStatus').textContent = 'Pick two different languages.'; return; }
+    if (speech.on) pauseSpeech();
+    tr = { from: from, to: to, mode: settings.trMode === 'both' ? 'both' : 'only' };
+    settings.trTo = to; saveSettings();
+    $('dlgTr').close();
+    renderChapter(view.ch, firstVisible());
+  });
+  $('trOff').addEventListener('click', function () {
+    if (speech.on) pauseSpeech();
+    tr = null; trToken++; notice('');
+    $('dlgTr').close();
+    renderChapter(view.ch, firstVisible());
+  });
+
+  function blockEl(n) { return reader.querySelector('[data-i="' + n + '"]'); }
+  function firstVisible() {
+    var top = page.getBoundingClientRect().top + 4, els = reader.querySelectorAll('[data-i]');
+    for (var j = 0; j < els.length; j++) if (els[j].getBoundingClientRect().bottom > top) return +els[j].dataset.i;
+    return 0;
+  }
+  function inView(el) {
+    var r = el.getBoundingClientRect(), p = page.getBoundingClientRect();
+    return r.bottom > p.top + 8 && r.top < p.bottom - 8;
+  }
+  function savePos() {
+    if (!book) return;
+    var all = store.get('openreader.pos', {}) || {};
+    all[book.id] = { ch: view.ch, b: firstVisible() };
+    store.set('openreader.pos', all);
+  }
+  var posTimer = 0;
+  page.addEventListener('scroll', function () { clearTimeout(posTimer); posTimer = setTimeout(savePos, 400); }, { passive: true });
+
+  function goChapter(i) {
+    if (!book || i < 0 || i >= book.chapters.length) return;
+    var was = speech.on;
+    haltAudio(); speech.paused = false;
+    renderChapter(i, 0);
+    if (was) startAt(i, 0, 0); else setPlayUi(false);
+  }
+  $('btnPrev').addEventListener('click', function () { goChapter(view.ch - 1); });
+  $('btnNext').addEventListener('click', function () { goChapter(view.ch + 1); });
+
+  /* ---------- opening an EPUB ---------- */
+  function parseDoc(text) {
+    var doc = new DOMParser().parseFromString(text, 'application/xhtml+xml');
+    if (doc.getElementsByTagName('parsererror').length) doc = new DOMParser().parseFromString(text, 'text/html');
+    return doc;
+  }
+  function dirOf(path) { var k = path.lastIndexOf('/'); return k < 0 ? '' : path.slice(0, k + 1); }
+  function resolve(dir, href) {
+    href = String(href).split('#')[0].split('?')[0];
+    try { href = decodeURIComponent(href); } catch (e) { /* keep as written */ }
+    var parts = (href.charAt(0) === '/' ? href.slice(1) : dir + href).split('/'), out = [];
+    parts.forEach(function (p) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); });
+    return out.join('/');
+  }
+  function readText(zip, path) {
+    var f = zip.file(path);
+    if (!f) {
+      var low = path.toLowerCase(), key = Object.keys(zip.files).find(function (k) { return k.toLowerCase() === low; });
+      f = key ? zip.file(key) : null;
+    }
+    return f ? f.async('string') : Promise.resolve(null);
+  }
+  function first(doc, name) { var l = doc.getElementsByTagNameNS('*', name); return l.length ? tidy(l[0].textContent) : ''; }
+
+  var BLOCKS = new Set(['p', 'div', 'section', 'article', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul', 'ol', 'blockquote', 'body', 'header', 'footer', 'aside', 'main', 'figure', 'figcaption', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'pre', 'dl', 'dt', 'dd', 'hr', 'nav', 'address', 'center']);
+  var SKIP = new Set(['script', 'style', 'head', 'svg', 'math', 'template', 'noscript', 'iframe', 'audio', 'video', 'img', 'object']);
+  function extract(root) {
+    var out = [], run = '';
+    function flush(tag) { var t = tidy(run); run = ''; if (t) out.push({ h: /^h[1-6]$/.test(tag || ''), text: t }); }
+    (function walk(el, tag) {
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3) { run += n.nodeValue; continue; }
+        if (n.nodeType !== 1) continue;
+        var name = (n.localName || '').toLowerCase();
+        if (SKIP.has(name) || n.hasAttribute('hidden')) continue;
+        if (name === 'br') { run += ' '; continue; }
+        if (BLOCKS.has(name)) { flush(tag); walk(n, name); flush(name); }
+        else walk(n, tag);
+      }
+    })(root, '');
+    flush('');
+    return out;
+  }
+
+  async function readToc(zip, manifest) {
+    var map = new Map();
+    var navItem = manifest.find(function (m) { return /(^|\s)nav(\s|$)/.test(m.props); });
+    if (navItem) {
+      var text = await readText(zip, navItem.path);
+      if (text) {
+        var doc = parseDoc(text), dir = dirOf(navItem.path);
+        var navs = Array.prototype.slice.call(doc.getElementsByTagNameNS('*', 'nav'));
+        var nav = navs.find(function (n) { return /toc/.test(n.getAttribute('epub:type') || n.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || ''); }) || navs[0];
+        if (nav) Array.prototype.forEach.call(nav.getElementsByTagNameNS('*', 'a'), function (a) {
+          var href = a.getAttribute('href'), t = tidy(a.textContent);
+          if (!href || !t) return;
+          var p = resolve(dir, href); if (!map.has(p)) map.set(p, t);
+        });
+      }
+    }
+    if (!map.size) {
+      var ncx = manifest.find(function (m) { return m.type === 'application/x-dtbncx+xml'; });
+      var ntext = ncx ? await readText(zip, ncx.path) : null;
+      if (ntext) {
+        var ndoc = parseDoc(ntext), ndir = dirOf(ncx.path);
+        Array.prototype.forEach.call(ndoc.getElementsByTagNameNS('*', 'navPoint'), function (np) {
+          var label = np.getElementsByTagNameNS('*', 'text')[0], content = np.getElementsByTagNameNS('*', 'content')[0];
+          var src = content && content.getAttribute('src'), t = label && tidy(label.textContent);
+          if (!src || !t) return;
+          var p = resolve(ndir, src); if (!map.has(p)) map.set(p, t);
+        });
+      }
+    }
+    return map;
+  }
+
+  async function loadEpub(file) {
+    if (!window.JSZip) throw new Error('nozip');
+    var zip = await JSZip.loadAsync(file);
+    var container = await readText(zip, 'META-INF/container.xml');
+    if (!container) throw new Error('notepub');
+    var rootfile = parseDoc(container).getElementsByTagNameNS('*', 'rootfile')[0];
+    var opfPath = rootfile && rootfile.getAttribute('full-path');
+    var opfText = opfPath ? await readText(zip, opfPath) : null;
+    if (!opfText) throw new Error('notepub');
+    var opf = parseDoc(opfText), opfDir = dirOf(opfPath);
+
+    var manifest = Array.prototype.map.call(opf.getElementsByTagNameNS('*', 'item'), function (it) {
+      return { id: it.getAttribute('id'), path: resolve(opfDir, it.getAttribute('href') || ''), type: it.getAttribute('media-type') || '', props: it.getAttribute('properties') || '' };
+    });
+    var byId = new Map(manifest.map(function (m) { return [m.id, m]; }));
+    var spine = Array.prototype.map.call(opf.getElementsByTagNameNS('*', 'itemref'), function (r) { return byId.get(r.getAttribute('idref')); })
+      .filter(function (m) { return m && (/html/.test(m.type) || /\.x?html?$/i.test(m.path)); });
+    if (!spine.length) throw new Error('notepub');
+
+    var toc = await readToc(zip, manifest);
+    var chapters = [], total = 0;
+    for (var s = 0; s < spine.length; s++) {
+      if (s % 8 === 0) { notice('Opening the book… ' + (s + 1) + ' of ' + spine.length); await new Promise(function (r) { setTimeout(r); }); }
+      var text = await readText(zip, spine[s].path);
+      if (!text) continue;
+      var doc = parseDoc(text);
+      var blocks = extract(doc.body || doc.getElementsByTagNameNS('*', 'body')[0] || doc.documentElement);
+      if (!blocks.length) continue;
+      total += blocks.length;
+      var lead = blocks.slice(0, 3).find(function (b) { return b.h; });
+      var title = toc.get(spine[s].path) || (lead && lead.text) || '';
+      var last = chapters[chapters.length - 1];
+      if (!title && last && last.blocks.length < 400) { last.blocks = last.blocks.concat(blocks); continue; }
+      if (title && blocks[0].h && same(blocks[0].text, title) && blocks.length > 1) blocks = blocks.slice(1);
+      chapters.push({ title: (title || 'Part ' + (chapters.length + 1)).slice(0, 140), blocks: blocks });
+    }
+    if (!total) throw new Error(zip.file('META-INF/encryption.xml') ? 'locked' : 'empty');
+
+    var title = first(opf, 'title') || file.name.replace(/\.epub$/i, '');
+    var author = first(opf, 'creator');
+    return { id: title + '|' + author, title: title, author: author, lang: first(opf, 'language'), sample: false, chapters: chapters };
+  }
+
+  var WHY = {
+    nozip: 'The part of this page that opens EPUB files did not load. Check your connection, reload the page and try again.',
+    notepub: 'That file is not an EPUB this page can open. Look for a file whose name ends in .epub.',
+    locked: 'That book is locked by its seller, so its text cannot be read here. Books from Project Gutenberg and Standard Ebooks are never locked.',
+    empty: 'That book opened, but no readable text was found inside it.'
+  };
+  async function takeFile(file) {
+    if (!file) return;
+    notice('Opening the book…');
+    try { var b = await loadEpub(file); notice(''); openBook(b); }
+    catch (e) { notice(WHY[e && e.message] || 'That file could not be opened. It may be damaged, or it may not be an EPUB.'); }
+  }
+  $('btnOpen').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function (e) { takeFile(e.target.files[0]); e.target.value = ''; });
+  page.addEventListener('dragover', function (e) { e.preventDefault(); page.classList.add('drop'); });
+  page.addEventListener('dragleave', function () { page.classList.remove('drop'); });
+  page.addEventListener('drop', function (e) { e.preventDefault(); page.classList.remove('drop'); takeFile(e.dataTransfer.files[0]); });
+
+  /* ---------- reading aloud ---------- */
+  var synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+  var ttsApi = null;   // Claude voice, only when this page runs inside Claude
+  var speech = { on: false, paused: false, engine: null, ch: 0, b: 0, k: 0, token: 0, u: null };
+
+  function hardSplit(s, n) {
+    var out = [];
+    while (s.length > n) { var cut = s.lastIndexOf(' ', n); if (cut < n * 0.5) cut = n; out.push(s.slice(0, cut).trim()); s = s.slice(cut); }
+    if (s.trim()) out.push(s.trim());
+    return out;
+  }
+  function chunksOf(text) {
+    var parts = text.match(/[^.!?。！？…]+[.!?。！？…]+["'”’»)\]]*\s*|[^.!?。！？…]+$/g) || [text];
+    var out = [], cur = '';
+    parts.forEach(function (p) { if (cur && (cur + p).length > 220) { out.push(cur.trim()); cur = p; } else cur += p; });
+    if (cur.trim()) out.push(cur.trim());
+    return out.reduce(function (acc, s) { return acc.concat(s.length > 300 ? hardSplit(s, 280) : [s]); }, []);
+  }
+  function deviceVoices() { try { return synth ? synth.getVoices() : []; } catch (e) { return []; } }
+  function pickVoice(want) {
+    var voices = deviceVoices();
+    if (settings.voice && settings.voice !== 'claude') { var v = voices.find(function (x) { return x.voiceURI === settings.voice; }); if (v) return v; }
+    var lang = String(want || '').toLowerCase().slice(0, 2);
+    if (!lang) return null;
+    var match = voices.filter(function (x) { return (x.lang || '').toLowerCase().slice(0, 2) === lang; });
+    return match.find(function (x) { return x.default; }) || match.find(function (x) { return x.localService; }) || match[0] || null;
+  }
+  function chooseEngine() {
+    if (settings.voice === 'claude' && ttsApi) return 'claude';
+    if (synth && (deviceVoices().length || !ttsApi)) return 'device';
+    return ttsApi ? 'claude' : null;
+  }
+  function setPlayUi(on) {
+    $('icoPlay').hidden = on; $('icoPause').hidden = !on;
+    $('playLabel').textContent = on ? 'Pause' : (speech.paused ? 'Resume' : 'Listen');
+  }
+  function mark(n) {
+    reader.querySelectorAll('.speaking').forEach(function (x) { x.classList.remove('speaking'); });
+    if (n == null) return;
+    var el = blockEl(n); if (!el) return;
+    el.classList.add('speaking');
+    var twin = reader.querySelector('[data-t="' + n + '"]'); if (twin) twin.classList.add('speaking');
+    if (!inView(el)) el.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+  }
+  function haltAudio() {
+    speech.token++; speech.on = false;
+    try { if (synth) synth.cancel(); } catch (e) { /* nothing was speaking */ }
+    try { if (ttsApi && speech.engine === 'claude') ttsApi.stop(); } catch (e) { /* nothing was speaking */ }
+  }
+  function pauseSpeech() { haltAudio(); speech.paused = true; setPlayUi(false); }
+  function stopSpeech() { haltAudio(); speech.paused = false; mark(null); setPlayUi(false); }
+
+  function startAt(ch, b, k) {
+    var engine = chooseEngine();
+    if (!engine) { notice('This browser cannot read aloud. Try the page in Chrome, Safari, Edge or Firefox.'); return; }
+    haltAudio();
+    speech.engine = engine; speech.on = true; speech.paused = false;
+    speech.ch = ch; speech.b = b; speech.k = k || 0;
+    setPlayUi(true);
+    if (engine === 'device') stepDevice(); else runClaude();
+  }
+  function afterChapter() {
+    if (speech.ch < book.chapters.length - 1) {
+      speech.ch++; speech.b = 0; speech.k = 0;
+      renderChapter(speech.ch, 0);
+      if (speech.engine === 'device') stepDevice(); else runClaude();
+    } else stopSpeech();
+  }
+  function stepDevice() {
+    if (!speech.on) return;
+    var c = book.chapters[speech.ch];
+    if (speech.b >= c.blocks.length) return afterChapter();
+    var say = spoken(speech.ch, speech.b), chunks = chunksOf(say.text);
+    if (speech.k >= chunks.length) { speech.b++; speech.k = 0; return stepDevice(); }
+    var u = new SpeechSynthesisUtterance(chunks[speech.k]), my = speech.token, v = pickVoice(say.lang);
+    if (v) { u.voice = v; u.lang = v.lang; } else if (say.lang) u.lang = say.lang;
+    u.rate = clamp(settings.rate, 0.5, 2);
+    u.onend = function () { if (my !== speech.token || !speech.on) return; speech.k++; stepDevice(); };
+    u.onerror = function (e) {
+      if (my !== speech.token || e.error === 'interrupted' || e.error === 'canceled') return;
+      stopSpeech();
+      notice(ttsApi ? 'The device voice did not start. Open Aa and choose the Claude voice instead.' : 'The voice did not start. Open Aa and try a different voice.');
+    };
+    speech.u = u;   // keep a reference so the browser does not drop it mid-sentence
+    if (speech.k === 0) mark(speech.b);
+    synth.speak(u);
+  }
+  async function runClaude() {
+    var my = speech.token, c = book.chapters[speech.ch], rate = clamp(settings.rate, 0.7, 1.5);
+    var lines = [];
+    for (var n = speech.b; n < c.blocks.length; n++) hardSplit(spoken(speech.ch, n).text, 1800).forEach(function (t) { lines.push({ text: t, id: 'b' + n, rate: rate }); });
+    try {
+      for (var at = 0; at < lines.length; at += 12) {
+        await ttsApi.speak(lines.slice(at, at + 12));
+        if (my !== speech.token || !speech.on) return;
+      }
+    } catch (e) {
+      if (my !== speech.token) return;
+      stopSpeech();
+      var code = e && e.code;
+      if (code === 'rate_limited') notice('The Claude voice needs a short rest. Try again in a minute.');
+      else if (code && code !== 'viewer_stopped' && code !== 'stopped') notice('The Claude voice is not available right now. Open Aa and choose a device voice.');
+      return;
+    }
+    if (my === speech.token && speech.on) afterChapter();
+  }
+  function wireClaudeVoice(t) {
+    ttsApi = t;
+    try {
+      t.onLine(function (ev) {
+        if (!speech.on || speech.engine !== 'claude' || !ev || ev.id == null) return;
+        var n = parseInt(String(ev.id).slice(1), 10);
+        if (!isNaN(n)) { speech.b = n; mark(n); }
+      });
+      t.onState(function (ev) { if (speech.on && speech.engine === 'claude' && ev && ev.state === 'idle' && ev.reason === 'viewer_stopped') pauseSpeech(); });
+    } catch (e) { /* the voice still works without these */ }
+    refreshVoices();
+  }
+  function askForClaudeVoice() {
+    try { if (window.claude && window.claude.use) window.claude.use('tts').then(function (t) { if (t) wireClaudeVoice(t); }, function () {}); } catch (e) { /* not inside Claude */ }
+  }
+  askForClaudeVoice();
+
+  $('btnPlay').addEventListener('click', function () {
+    if (!book) return;
+    if (speech.on) return pauseSpeech();
+    var el = speech.paused && speech.ch === view.ch ? blockEl(speech.b) : null;
+    if (el && inView(el)) startAt(speech.ch, speech.b, speech.engine === 'device' ? speech.k : 0);
+    else startAt(view.ch, firstVisible(), 0);
+  });
+
+  /* ---------- sheets ---------- */
+  document.querySelectorAll('dialog').forEach(function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d || (e.target.closest && e.target.closest('[data-close]'))) d.close(); });
+  });
+  function openSheet(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+
+  $('btnContents').addEventListener('click', function () {
+    var ol = $('toc'); ol.textContent = '';
+    book.chapters.forEach(function (c, i) {
+      var li = document.createElement('li'), b = document.createElement('button');
+      b.className = 'btn'; b.type = 'button'; b.textContent = c.title;
+      if (i === view.ch) b.setAttribute('aria-current', 'true');
+      b.addEventListener('click', function () { $('dlgContents').close(); goChapter(i); });
+      li.appendChild(b); ol.appendChild(li);
+    });
+    openSheet($('dlgContents'));
+    var cur = ol.querySelector('[aria-current]'); if (cur) cur.scrollIntoView({ block: 'center' });
+  });
+
+  function applyLook() {
+    document.documentElement.style.setProperty('--size', settings.size + 'px');
+    document.documentElement.style.setProperty('--read', settings.font === 'clear' ? 'var(--ui)' : 'var(--book)');
+    $('sizeVal').textContent = settings.size;
+    $('fontBook').setAttribute('aria-pressed', String(settings.font !== 'clear'));
+    $('fontClear').setAttribute('aria-pressed', String(settings.font === 'clear'));
+    $('rate').value = settings.rate; $('rateVal').textContent = Number(settings.rate).toFixed(1) + '×';
+  }
+  function refreshVoices() {
+    var sel = $('voice'), voices = deviceVoices().slice();
+    var lang = (book && book.lang || '').toLowerCase().slice(0, 2);
+    voices.sort(function (a, b) {
+      var am = lang && (a.lang || '').toLowerCase().slice(0, 2) === lang ? 0 : 1, bm = lang && (b.lang || '').toLowerCase().slice(0, 2) === lang ? 0 : 1;
+      return am - bm || String(a.lang).localeCompare(String(b.lang)) || String(a.name).localeCompare(String(b.name));
+    });
+    sel.textContent = '';
+    function opt(value, label) { var o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); }
+    opt('', "Automatic (matches the book's language)");
+    if (ttsApi) opt('claude', 'Claude voice (works only inside Claude)');
+    voices.forEach(function (v) { opt(v.voiceURI, v.name + ' (' + v.lang + ')'); });
+    sel.value = settings.voice;
+    if (sel.value !== settings.voice) sel.value = '';
+    $('voiceHint').textContent = voices.length
+      ? 'Voices come from your own phone or computer, so the list is different on each device.'
+      : (ttsApi ? 'This device offers no voices of its own here, so the Claude voice is used.' : 'This device has not offered any voices yet. Listen will still try the default one.');
+  }
+  if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', refreshVoices);
+
+  $('btnText').addEventListener('click', function () { refreshVoices(); openSheet($('dlgText')); });
+  $('sizeDown').addEventListener('click', function () { settings.size = clamp(settings.size - 2, 14, 30); applyLook(); saveSettings(); });
+  $('sizeUp').addEventListener('click', function () { settings.size = clamp(settings.size + 2, 14, 30); applyLook(); saveSettings(); });
+  $('fontBook').addEventListener('click', function () { settings.font = 'book'; applyLook(); saveSettings(); });
+  $('fontClear').addEventListener('click', function () { settings.font = 'clear'; applyLook(); saveSettings(); });
+  function restartIfSpeaking() { if (speech.on) startAt(speech.ch, speech.b, 0); }
+  $('voice').addEventListener('change', function (e) { settings.voice = e.target.value; saveSettings(); restartIfSpeaking(); });
+  $('rate').addEventListener('input', function (e) { settings.rate = Number(e.target.value); $('rateVal').textContent = settings.rate.toFixed(1) + '×'; });
+  $('rate').addEventListener('change', function () { saveSettings(); restartIfSpeaking(); });
+
+  /* ---------- highlight: Show me / Read from here ---------- */
+  var picked = { text: '', block: 0 }, hideTimer = 0;
+  function blockOf(node) {
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    el = el && el.closest ? el.closest('[data-i],[data-t]') : null;
+    return el ? +(el.dataset.i != null ? el.dataset.i : el.dataset.t) : null;
+  }
+  document.addEventListener('selectionchange', function () {
+    var sel = document.getSelection(), text = '', block = null;
+    if (sel && !sel.isCollapsed && sel.rangeCount && reader.contains(sel.anchorNode)) {
+      text = tidy(sel.toString());
+      block = blockOf(sel.getRangeAt(0).startContainer);
+    }
+    clearTimeout(hideTimer);
+    if (text) {
+      picked = { text: text.length <= 80 ? text : '', block: block == null ? firstVisible() : block };
+      $('btnShow').hidden = !picked.text;
+      $('showLabel').textContent = 'Show me “' + (picked.text.length > 26 ? picked.text.slice(0, 25) + '…' : picked.text) + '”';
+      $('listenRow').hidden = true; $('selRow').hidden = false;
+    } else {
+      hideTimer = setTimeout(function () { $('selRow').hidden = true; $('listenRow').hidden = false; }, 450);
+    }
+  });
+  function doneWithSelection() {
+    clearTimeout(hideTimer);
+    try { document.getSelection().removeAllRanges(); } catch (e) { /* no selection to clear */ }
+    $('selRow').hidden = true; $('listenRow').hidden = false;
+  }
+  ['btnShow', 'btnFromHere'].forEach(function (id) { $(id).addEventListener('pointerdown', function (e) { e.preventDefault(); }); });
+  $('btnFromHere').addEventListener('click', function () { var b = picked.block; doneWithSelection(); startAt(view.ch, b, 0); });
+  $('btnShow').addEventListener('click', function () { var q = picked.text; doneWithSelection(); if (q) showMe(q); });
+
+  var showToken = 0;
+  var LICENSES = { cc0: 'CC0, free to use', pdm: 'Public domain' };
+  function safeUrl(u) { return typeof u === 'string' && /^https:\/\//i.test(u) ? u : ''; }
+  async function showMe(q) {
+    var my = ++showToken, grid = $('grid'), status = $('showStatus');
+    $('hShow').textContent = 'Pictures of “' + q + '”';
+    grid.textContent = ''; status.textContent = 'Looking for pictures…';
+    $('linkOpenverse').href = 'https://openverse.org/search/image?q=' + encodeURIComponent(q);
+    $('linkCommons').href = 'https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=' + encodeURIComponent(q);
+    openSheet($('dlgShow'));
+    var blocked = 'Pictures cannot be shown inside this page here. Use the buttons below to see them in a new tab.';
+    try {
+      var r = await fetch('https://api.openverse.org/v1/images/?page_size=12&q=' + encodeURIComponent(q));
+      if (my !== showToken) return;
+      if (r.status === 429) { status.textContent = 'The picture library is busy. Wait a minute and try again, or use the buttons below.'; return; }
+      if (!r.ok) throw new Error('http');
+      var data = await r.json();
+      if (my !== showToken) return;
+      var items = (data && data.results || []).filter(function (x) { return x && safeUrl(x.thumbnail || x.url); });
+      if (!items.length) { status.textContent = 'No pictures found for “' + q + '”. A single word or a shorter phrase often works better.'; return; }
+      status.textContent = '';
+      var left = items.length;
+      items.forEach(function (x) {
+        var fig = document.createElement('figure'), img = document.createElement('img'), cap = document.createElement('figcaption');
+        img.loading = 'lazy'; img.alt = tidy(x.title) || q; img.src = safeUrl(x.thumbnail || x.url);
+        img.addEventListener('error', function () { fig.remove(); if (--left === 0 && my === showToken) status.textContent = blocked; });
+        var lic = String(x.license || '').toLowerCase();
+        var licLabel = LICENSES[lic] || ('CC ' + lic.toUpperCase() + (x.license_version ? ' ' + x.license_version : ''));
+        cap.textContent = [tidy(x.title) || 'Untitled', x.creator ? 'by ' + tidy(x.creator) : '', lic ? licLabel : ''].filter(Boolean).join(' · ');
+        var land = safeUrl(x.foreign_landing_url);
+        if (land) { var a = document.createElement('a'); a.href = land; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.appendChild(img); fig.appendChild(a); }
+        else fig.appendChild(img);
+        fig.appendChild(cap); grid.appendChild(fig);
+      });
+    } catch (e) {
+      if (my === showToken) status.textContent = blocked;
+    }
+  }
+
+  /* ---------- start ---------- */
+  applyLook();
+  openBook(guideFromPage());
+  window.addEventListener('pagehide', function () { savePos(); haltAudio(); });
+})();
+</script>
+</body>
+</html>
